@@ -1,0 +1,35 @@
+name: Resident compile-only
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    name: Compile only (Ubuntu, Node 22)
+    if: >-
+      github.repository == 'robinliang0829-lgtm/OpenStella-CI' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify trusted CI revision
+        run: python3 -m scripts.resident_compile policy
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Get the approved source
+        env:
+          RESIDENT_SOURCE_READ_SSH_KEY: ${{ secrets.RESIDENT_SOURCE_READ_SSH_KEY }}
+        run: python3 -m scripts.resident_compile checkout
+      - name: Compile with private output
+        run: python3 -m scripts.resident_compile compile
+      - name: Discard private workspace
+        if: always()
+        run: python3 -m scripts.resident_compile clean
