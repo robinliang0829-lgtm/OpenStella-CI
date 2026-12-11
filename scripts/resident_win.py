@@ -23,7 +23,19 @@ export PATH=/usr/bin:/cmd:$PATH
 export CI_TRACK=$(/usr/bin/cygpath -u "$CI_SLOT")
 export HOME="$CI_TRACK"
 export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_LFS_SKIP_SMUDGE=1
-export GIT_SSH_COMMAND='/usr/bin/ssh -F /dev/null -o BatchMode=yes -o IdentityFile=none -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile="$CI_TRACK/trust"'
+test -x /usr/bin/ssh.exe
+test -f "$CI_TRACK/trust"
+# Use native paths for Git for Windows. Only public trust configuration
+# goes into these temporary files; the identity stays inside the agent.
+ssh_exe=$(cygpath -am /usr/bin/ssh.exe)
+ssh_cfg=$(cygpath -am "$CI_TRACK/config")
+trust_file=$(cygpath -am "$CI_TRACK/trust")
+empty_file=$(cygpath -am "$CI_TRACK/empty-known-hosts")
+: > "$CI_TRACK/empty-known-hosts"
+printf '%s\\n' 'Host *' '  BatchMode yes' '  IdentityFile none' '  StrictHostKeyChecking yes' '  HostKeyAlgorithms ssh-ed25519' "  GlobalKnownHostsFile \\"$empty_file\\"" "  UserKnownHostsFile \\"$trust_file\\"" > "$CI_TRACK/config"
+printf -v GIT_SSH_COMMAND "'%s' -F '%s'" "$ssh_exe" "$ssh_cfg"
+export GIT_SSH_COMMAND GIT_SSH_VARIANT=ssh
+export MSYS2_ENV_CONV_EXCL=GIT_SSH_COMMAND
 cd "$(/usr/bin/cygpath -u "$CI_DEST")"
 git init -q
 git config --local core.hooksPath /dev/null
@@ -41,7 +53,8 @@ else
         *"Could not resolve hostname"*|*"Connection timed out"*|*"Connection refused"*|*"Connection reset"*|*"Connection closed"*|*"ssh_exchange_identification"*|*"kex_exchange_identification"*) exit 83 ;;
         *"not our ref"*|*"unadvertised object"*|*"couldn't find remote ref"*) exit 84 ;;
         *"Repository not found"*|*"repository not found"*) exit 85 ;;
-        *"cannot run"*|*"cannot spawn"*|*"No such file or directory"*) exit 86 ;;
+        *"cannot run"*|*"cannot spawn"*) exit 86 ;;
+        *"No such file or directory"*) exit 87 ;;
         *) exit 73 ;;
     esac
 fi
@@ -57,7 +70,7 @@ class TransportPhaseFailure(Exception):
     LABELS = {71: 'agent admission', 72: 'workspace preparation', 73: 'source transfer',
               74: 'materialization', 75: 'version verification',
               81: 'server verification', 82: 'identity negotiation', 83: 'transport connection',
-              84: 'object selection', 85: 'source lookup', 86: 'transport program setup'}
+              84: 'object selection', 85: 'source lookup', 86: 'transport execution', 87: 'transport file lookup'}
 
     def __init__(self, code):
         self.phase = self.LABELS.get(code, 'transport bootstrap')
