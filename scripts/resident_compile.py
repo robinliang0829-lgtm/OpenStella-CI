@@ -39,11 +39,19 @@ def compile_source(source, output):
             if (url.scheme, url.netloc) != ('https', 'registry.npmjs.org') or not entry.get('integrity'):
                 raise ValueError('Unexpected dependency')
     output.mkdir(mode=0o700)
-    env = {k: os.environ[k] for k in ('PATH', 'HOME', 'LANG', 'TMPDIR') if k in os.environ}
+    system = ('PATH', 'HOME', 'LANG', 'TMPDIR')
+    if os.name == 'nt':
+        system += ('SystemRoot', 'WINDIR', 'PATHEXT', 'COMSPEC', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA')
+    env = {k: os.environ[k] for k in system if k in os.environ}
     env.update(npm_config_cache=str(output / 'cache'), npm_config_ignore_scripts='true',
-               npm_config_userconfig='/dev/null', npm_config_audit='false',
+               npm_config_userconfig=os.devnull, npm_config_audit='false',
                npm_config_fund='false', npm_config_update_notifier='false')
-    commands = (['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
+    node = shutil.which('node', path=env['PATH'])
+    if not node:
+        raise ValueError('Node unavailable')
+    npm = ([node, str(Path(node).parent / 'node_modules/npm/bin/npm-cli.js')]
+           if os.name == 'nt' else ['npm'])
+    commands = ([*npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
                 ['node', 'node_modules/typescript/bin/tsc', '-p', 'tsconfig.json'])
     for command in commands:
         subprocess.run(command, cwd=source, env=env, stdin=subprocess.DEVNULL,

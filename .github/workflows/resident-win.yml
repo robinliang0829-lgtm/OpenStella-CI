@@ -1,0 +1,40 @@
+name: Resident native Windows verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    name: Windows ARM64 compile and normal process check
+    if: >-
+      github.repository == 'robinliang0829-lgtm/OpenStella-CI' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify trusted CI revision
+        run: python -m scripts.resident_win policy
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22'
+          architecture: arm64
+          package-manager-cache: false
+      - name: Check native host and isolated transport
+        run: python -m scripts.resident_win ready
+      - name: Get the approved source
+        env:
+          RESIDENT_SOURCE_READ_SSH_KEY: ${{ secrets.RESIDENT_SOURCE_READ_SSH_KEY }}
+        run: python -m scripts.resident_win checkout
+      - name: Compile with private output
+        run: python -m scripts.resident_win compile
+      - name: Verify ordinary self-process behavior with private output
+        run: python -m scripts.resident_win verify
+      - name: Discard private workspace
+        if: always()
+        run: python -m scripts.resident_win clean
