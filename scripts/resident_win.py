@@ -30,7 +30,21 @@ git config --local core.hooksPath /dev/null
 git config --local core.longpaths true
 git remote add origin "$CI_ORIGIN"
 trap 'exit 73' ERR
-git fetch -q --no-tags --depth=2 origin "$CI_APPROVED"
+# Classify a failed transfer in memory only. Never print the git/SSH message.
+export LC_ALL=C
+if transfer_status=$(git fetch -q --no-tags --depth=2 origin "$CI_APPROVED" 2>&1); then
+    unset transfer_status
+else
+    case "$transfer_status" in
+        *"Host key verification failed"*|*"host key is known"*|*"REMOTE HOST IDENTIFICATION HAS CHANGED"*) exit 81 ;;
+        *"Permission denied (publickey"*|*"agent refused operation"*|*"sign_and_send_pubkey"*) exit 82 ;;
+        *"Could not resolve hostname"*|*"Connection timed out"*|*"Connection refused"*|*"Connection reset"*|*"Connection closed"*|*"ssh_exchange_identification"*|*"kex_exchange_identification"*) exit 83 ;;
+        *"not our ref"*|*"unadvertised object"*|*"couldn't find remote ref"*) exit 84 ;;
+        *"Repository not found"*|*"repository not found"*) exit 85 ;;
+        *"cannot run"*|*"cannot spawn"*|*"No such file or directory"*) exit 86 ;;
+        *) exit 73 ;;
+    esac
+fi
 trap 'exit 74' ERR
 git -c advice.detachedHead=false checkout -q --detach "$CI_APPROVED"
 trap 'exit 75' ERR
@@ -41,7 +55,9 @@ test "$(git rev-parse --verify HEAD)" = "$CI_APPROVED"
 class TransportPhaseFailure(Exception):
     """Only these fixed labels can reach public status; private diagnostics remain discarded."""
     LABELS = {71: 'agent admission', 72: 'workspace preparation', 73: 'source transfer',
-              74: 'materialization', 75: 'version verification'}
+              74: 'materialization', 75: 'version verification',
+              81: 'server verification', 82: 'identity negotiation', 83: 'transport connection',
+              84: 'object selection', 85: 'source lookup', 86: 'transport program setup'}
 
     def __init__(self, code):
         self.phase = self.LABELS.get(code, 'transport bootstrap')
