@@ -16,7 +16,9 @@ AGENT = 'exec /usr/bin/ssh-agent -a "$(/usr/bin/cygpath -u "$CI_SLOT")/a" -t 300
 EMPTY = '/usr/bin/ssh-add -l >/dev/null 2>&1; test "$?" -eq 1'
 FETCH = """
 set -eu
+trap 'exit 71' ERR
 /usr/bin/ssh-add -t 300 - >/dev/null 2>&1
+trap 'exit 72' ERR
 export PATH=/usr/bin:/cmd:$PATH
 export CI_TRACK=$(/usr/bin/cygpath -u "$CI_SLOT")
 export HOME="$CI_TRACK"
@@ -27,10 +29,22 @@ git init -q
 git config --local core.hooksPath /dev/null
 git config --local core.longpaths true
 git remote add origin "$CI_ORIGIN"
+trap 'exit 73' ERR
 git fetch -q --no-tags --depth=2 origin "$CI_APPROVED"
+trap 'exit 74' ERR
 git -c advice.detachedHead=false checkout -q --detach "$CI_APPROVED"
+trap 'exit 75' ERR
 test "$(git rev-parse --verify HEAD)" = "$CI_APPROVED"
 """
+
+
+class TransportPhaseFailure(Exception):
+    """Only these fixed labels can reach public status; private diagnostics remain discarded."""
+    LABELS = {71: 'agent admission', 72: 'workspace preparation', 73: 'source transfer',
+              74: 'materialization', 75: 'version verification'}
+
+    def __init__(self, code):
+        self.phase = self.LABELS.get(code, 'transport bootstrap')
 
 
 def native():
@@ -50,8 +64,11 @@ def transport(root, source, use_key):
             data = (os.environ.pop(KEY_ENV).replace('\r\n','\n').rstrip('\n')+'\n').encode()
         else:
             data = b''
-        subprocess.run([str(bash),'--noprofile','--norc','-c',AGENT,'worker',FETCH if use_key else EMPTY],
-                       env=env, input=data, timeout=305, **QUIET)
+        try:
+            subprocess.run([str(bash),'--noprofile','--norc','-c',AGENT,'worker',FETCH if use_key else EMPTY],
+                           env=env, input=data, timeout=305, **QUIET)
+        except subprocess.CalledProcessError as exc:
+            raise TransportPhaseFailure(exc.returncode) from None
 
 
 def clean(paths):
@@ -90,6 +107,9 @@ if __name__=='__main__':
     try:
         main(sys.argv[1])
         print('Approved stage: passed.')
+    except TransportPhaseFailure as exc:
+        print('Approved '+exc.phase+': failed; diagnostics withheld.',file=sys.stderr)
+        sys.exit(1)
     except Exception:
         print('Approved stage: failed; diagnostics withheld.',file=sys.stderr)
         sys.exit(1)
